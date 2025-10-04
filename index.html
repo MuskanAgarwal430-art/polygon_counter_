@@ -1,0 +1,663 @@
+<!-- <!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Polygon Point Counter</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw/dist/leaflet.draw.css" />
+  <style>
+    #map { height: 100vh; width: 100vw; }
+    .leaflet-editing-icon {
+      border-radius: 50% !important;
+      background: red !important;
+      width: 8px !important;
+      height: 8px !important;
+      margin-left: -4px !important;
+      margin-top: -4px !important;
+    }
+    #upload {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 5px;
+      border-radius: 5px;
+    }
+    #info {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 5px;
+      border-radius: 5px;
+      font-family: sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <input type="file" id="upload" accept=".csv" />
+  <div id="map"></div>
+  <div id="info">Draw a polygon to see counts</div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-draw/dist/leaflet.draw.js"></script>
+  <script src="https://unpkg.com/papaparse/papaparse.min.js"></script>
+  <script src="https://unpkg.com/@turf/turf/turf.min.js"></script>
+
+  <script>
+    const map = L.map('map').setView([20, 78], 5); // Center India
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18
+    }).addTo(map);
+
+    const drawnItems = new L.FeatureGroup();
+    map.addLayer(drawnItems);
+
+    const drawControl = new L.Control.Draw({
+      edit: { featureGroup: drawnItems },
+      draw: { circle: false, marker: false, circlemarker: false, polyline: false }
+    });
+    map.addControl(drawControl);
+
+    let points = []; // store point markers
+    let coords = []; // raw lat/lon
+
+    // Handle CSV Upload
+    document.getElementById('upload').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      Papa.parse(file, {
+        header: true,
+        dynamicTyping: true,
+        complete: function(results) {
+          coords = [];
+          results.data.forEach(row => {
+            if (row.Latitude && row.Longitude) {
+              coords.push([row.Latitude, row.Longitude]);
+              const marker = L.circleMarker([row.Latitude, row.Longitude], {
+                radius: 2,
+                color: "blue",
+                fillColor: "blue",
+                fillOpacity: 0.8
+              }).addTo(map);
+              points.push(marker);
+            }
+          });
+          if (coords.length > 0) {
+            map.fitBounds(coords);
+          }
+        }
+      });
+    });
+
+    // Count points inside polygon
+    function countPoints(layer) {
+      const poly = turf.polygon([layer.getLatLngs()[0].map(ll => [ll.lng, ll.lat])]);
+      let count = 0;
+      coords.forEach(pt => {
+        const p = turf.point([pt[1], pt[0]]);
+        if (turf.booleanPointInPolygon([pt[1], pt[0]], poly)) {
+          count++;
+        }
+      });
+      document.getElementById("info").innerHTML = `Polygon has <b>${count}</b> points inside`;
+    }
+
+    // Events: polygon created/edited
+    map.on(L.Draw.Event.CREATED, function (e) {
+      const layer = e.layer;
+      drawnItems.addLayer(layer);
+      countPoints(layer);
+      layer.on('edit', () => countPoints(layer));
+    });
+
+    map.on(L.Draw.Event.EDITED, function (e) {
+      e.layers.eachLayer(layer => countPoints(layer));
+    });
+  </script>
+</body>
+</html> -->
+
+
+<!-- <!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Live Polygon Point Counter</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.pm/dist/leaflet.pm.css" />
+  <style>
+    #map { height: 100vh; width: 100vw; }
+    #upload {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 5px;
+      border-radius: 5px;
+    }
+    #info {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 5px;
+      border-radius: 5px;
+      font-family: sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <input type="file" id="upload" accept=".csv" />
+  <div id="map"></div>
+  <div id="info">Click on map to start drawing polygon...</div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.pm/dist/leaflet.pm.min.js"></script>
+  <script src="https://unpkg.com/papaparse/papaparse.min.js"></script>
+  <script src="https://unpkg.com/@turf/turf/turf.min.js"></script>
+
+  <script>
+    const map = L.map('map').setView([20, 78], 5); // Center India
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18
+    }).addTo(map);
+
+    let coords = []; // store CSV points
+    let pointMarkers = [];
+
+    // File upload (CSV with Latitude/Longitude)
+    document.getElementById('upload').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      Papa.parse(file, {
+        header: true,
+        dynamicTyping: true,
+        complete: function(results) {
+          coords = [];
+          pointMarkers.forEach(m => map.removeLayer(m));
+          pointMarkers = [];
+
+          results.data.forEach(row => {
+            if (row.Latitude && row.Longitude) {
+              coords.push([row.Latitude, row.Longitude]);
+              const marker = L.circleMarker([row.Latitude, row.Longitude], {
+                radius: 2,
+                color: "blue",
+                fillColor: "blue",
+                fillOpacity: 0.8
+              }).addTo(map);
+              pointMarkers.push(marker);
+            }
+          });
+          if (coords.length > 0) {
+            map.fitBounds(coords);
+          }
+        }
+      });
+    });
+
+    // Enable Leaflet.PM controls
+    map.pm.addControls({
+      position: 'topleft',
+      drawMarker: false,
+      drawCircleMarker: false,
+      drawCircle: false,
+      drawRectangle: false,
+      drawPolyline: true,
+      drawPolygon: true,
+      editMode: true,
+      removalMode: true
+    });
+
+    // Function to count points inside polygon
+    function updateCount(layer) {
+      if (!layer.getLatLngs || layer.getLatLngs().length === 0) return;
+
+      let latlngs = layer.getLatLngs()[0] || layer.getLatLngs();
+      if (latlngs.length < 3) {
+        document.getElementById("info").innerHTML = `Polygon not closed yet, vertices: ${latlngs.length}`;
+        return;
+      }
+
+      const polyCoords = latlngs.map(ll => [ll.lng, ll.lat]);
+      const poly = turf.polygon([polyCoords]);
+
+      let count = 0;
+      coords.forEach(pt => {
+        if (turf.booleanPointInPolygon([pt[1], pt[0]], poly)) count++;
+      });
+
+      document.getElementById("info").innerHTML = `Polygon vertices: ${latlngs.length}, Points inside: <b>${count}</b>`;
+    }
+
+    // Live update while drawing polygon
+    map.on('pm:create', e => {
+      const layer = e.layer;
+      layer.on('pm:vertexadded', () => updateCount(layer));
+      layer.on('pm:vertexremoved', () => updateCount(layer));
+      layer.on('pm:edit', () => updateCount(layer));
+      updateCount(layer);
+    });
+  </script>
+</body>
+</html> -->
+
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Live Polygon Point Counter</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+    
+    #map { 
+      height: 100vh; 
+      width: 100vw; 
+    }
+    
+    #upload-btn {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 1000;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 14px 28px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 14px;
+      box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    
+    #upload-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgba(102, 126, 234, 0.5);
+    }
+    
+    #upload-btn:active {
+      transform: translateY(0);
+    }
+    
+    #upload-btn::before {
+      content: "📤 ";
+      font-size: 16px;
+    }
+    
+    #upload {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      top: 0;
+      left: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    
+    #info {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      z-index: 1000;
+      background: white;
+      padding: 20px 24px;
+      border-radius: 16px;
+      font-family: 'Inter', sans-serif;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+      min-width: 280px;
+      border-left: 4px solid #667eea;
+    }
+    
+    .info-label {
+      color: #64748b;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+    
+    .info-value {
+      color: #1e293b;
+      font-size: 24px;
+      font-weight: 700;
+    }
+    
+    .info-secondary {
+      color: #64748b;
+      font-size: 14px;
+      margin-top: 8px;
+    }
+    
+    #download {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      z-index: 1000;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 14px 28px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 14px;
+      display: none;
+      box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
+      transition: all 0.3s ease;
+    }
+    
+    #download:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgba(102, 126, 234, 0.5);
+    }
+    
+    #download:active {
+      transform: translateY(0);
+    }
+    
+    #download::before {
+      content: "⬇ ";
+      font-size: 16px;
+    }
+    
+    .leaflet-tooltip-pane .leaflet-tooltip {
+      background: rgba(0, 0, 0, 0.85);
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-family: 'Inter', monospace;
+      font-size: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    
+    /* Style for vertex markers - red circles */
+    .marker-icon {
+      background-color: #ef4444 !important;
+      border: 2px solid white !important;
+      border-radius: 50% !important;
+      width: 6px !important;
+      height: 6px !important;
+      margin-left: -3px !important;
+      margin-top: -3px !important;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.5) !important;
+    }
+    
+    .leaflet-pm-draggable {
+      background-color: #ef4444 !important;
+      border: 2px solid white !important;
+      border-radius: 50% !important;
+      margin-left: -3px !important;
+      margin-top: -3px !important;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.5) !important;
+    }
+    
+    .leaflet-vertex-icon {
+      background-color: #ef4444 !important;
+      border: 2px solid white !important;
+      border-radius: 50% !important;
+      width: 6px !important;
+      height: 6px !important;
+      margin-left: -3px !important;
+      margin-top: -3px !important;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.5) !important;
+    }
+    
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 12px;
+    }
+    
+    .stat-card {
+      background: #f8fafc;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <button id="upload-btn">
+    <input type="file" id="upload" accept=".csv" />
+    Upload CSV
+  </button>
+  
+  <button id="download">Download Results</button>
+  <div id="map"></div>
+  <div id="info">
+    <div class="info-label">Status</div>
+    <div class="info-value">Upload CSV to start</div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+
+  <script>
+    const map = L.map('map').setView([20, 78], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let coords = [];
+    let pointMarkers = [];
+    let currentPolygon = null;
+    let pointsInsidePolygon = [];
+
+    // File upload
+    document.getElementById('upload').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      
+      Papa.parse(file, {
+        header: true,
+        dynamicTyping: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          coords = [];
+          pointMarkers.forEach(m => map.removeLayer(m));
+          pointMarkers = [];
+
+          results.data.forEach((row, index) => {
+            if (row.Latitude && row.Longitude) {
+              const fid = row.FID || row.fid || row.ID || row.id || index + 1;
+              coords.push({
+                lat: row.Latitude,
+                lng: row.Longitude,
+                fid: fid,
+                originalRow: row
+              });
+              
+              const marker = L.circleMarker([row.Latitude, row.Longitude], {
+                radius: 2,
+                color: "#3b82f6",
+                fillColor: "#3b82f6",
+                fillOpacity: 0.6,
+                weight: 1
+              }).addTo(map);
+              
+              marker.bindTooltip(`FID: ${fid}<br>Lat: ${row.Latitude.toFixed(6)}<br>Lng: ${row.Longitude.toFixed(6)}`, {
+                permanent: false,
+                direction: 'top',
+                offset: [0, -5]
+              });
+              
+              pointMarkers.push(marker);
+            }
+          });
+          
+          if (coords.length > 0) {
+            map.fitBounds(coords.map(c => [c.lat, c.lng]));
+            document.getElementById('info').innerHTML = `
+              <div class="info-label">Points Loaded</div>
+              <div class="info-value">${coords.length.toLocaleString()}</div>
+              <div class="info-secondary">Start drawing to analyze</div>
+            `;
+          }
+        }
+      });
+    });
+
+    // Enable Geoman controls
+    map.pm.addControls({
+      position: 'topleft',
+      drawMarker: false,
+      drawCircleMarker: false,
+      drawCircle: false,
+      drawRectangle: false,
+      drawPolyline: false,
+      drawPolygon: true,
+      editMode: true,
+      removalMode: true
+    });
+
+    // Function to count points inside polygon
+    function updateCount(layer) {
+      if (!layer || !layer.getLatLngs) return;
+
+      const latlngs = layer.getLatLngs()[0] || layer.getLatLngs();
+      
+      if (latlngs.length < 3) {
+        document.getElementById("info").innerHTML = `
+          <div class="info-label">Drawing</div>
+          <div class="info-value">Vertices: ${latlngs.length}</div>
+          <div class="info-secondary">Need 3+ vertices for polygon</div>
+        `;
+        document.getElementById("download").style.display = 'none';
+        return;
+      }
+
+      try {
+        const polyCoords = latlngs.map(ll => [ll.lng, ll.lat]);
+        polyCoords.push(polyCoords[0]);
+        const poly = turf.polygon([polyCoords]);
+
+        pointsInsidePolygon = [];
+        coords.forEach(pt => {
+          const point = turf.point([pt.lng, pt.lat]);
+          if (turf.booleanPointInPolygon(point, poly)) {
+            pointsInsidePolygon.push(pt);
+          }
+        });
+
+        document.getElementById("info").innerHTML = `
+          <div class="info-label">Polygon Analysis</div>
+          <div class="info-value">${pointsInsidePolygon.length.toLocaleString()} Points</div>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="info-label">Vertices</div>
+              <div style="font-size: 18px; font-weight: 700; color: #1e293b;">${latlngs.length}</div>
+            </div>
+            <div class="stat-card">
+              <div class="info-label">Total Data</div>
+              <div style="font-size: 18px; font-weight: 700; color: #1e293b;">${coords.length.toLocaleString()}</div>
+            </div>
+          </div>
+        `;
+        
+        if (pointsInsidePolygon.length > 0) {
+          document.getElementById("download").style.display = 'block';
+        } else {
+          document.getElementById("download").style.display = 'none';
+        }
+      } catch (e) {
+        document.getElementById("info").innerHTML = `
+          <div class="info-label">Drawing</div>
+          <div class="info-value">Vertices: ${latlngs.length}</div>
+        `;
+        document.getElementById("download").style.display = 'none';
+      }
+    }
+
+    // Download functionality
+    document.getElementById('download').addEventListener('click', () => {
+      if (pointsInsidePolygon.length === 0) {
+        alert('No points to download!');
+        return;
+      }
+
+      let csv = 'FID,Latitude,Longitude\n';
+      pointsInsidePolygon.forEach(pt => {
+        csv += `${pt.fid},${pt.lat},${pt.lng}\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `polygon_points_${new Date().getTime()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    });
+
+    // Handle polygon drawing events
+    map.on('pm:drawstart', ({ workingLayer }) => {
+      currentPolygon = workingLayer;
+      
+      map.on('click', () => {
+        setTimeout(() => updateCount(workingLayer), 10);
+      });
+    });
+
+    map.on('pm:drawend', () => {
+      map.off('click');
+    });
+
+    map.on('pm:create', e => {
+      const layer = e.layer;
+      currentPolygon = layer;
+      
+      layer.on('pm:vertexadded', () => updateCount(layer));
+      layer.on('pm:vertexremoved', () => updateCount(layer));
+      layer.on('pm:markerdragend', () => updateCount(layer));
+      layer.on('pm:edit', () => updateCount(layer));
+      
+      updateCount(layer);
+    });
+
+    map.on('pm:globaleditmodetoggled', e => {
+      if (e.enabled && currentPolygon) {
+        updateCount(currentPolygon);
+      }
+    });
+
+    map.on('pm:remove', () => {
+      document.getElementById("download").style.display = 'none';
+      document.getElementById("info").innerHTML = `
+        <div class="info-label">Status</div>
+        <div class="info-value">Upload CSV to start</div>
+      `;
+      pointsInsidePolygon = [];
+    });
+  </script>
+</body>
+</html>
